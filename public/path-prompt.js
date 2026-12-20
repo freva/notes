@@ -1,11 +1,6 @@
-// The folder picker behind "New note in…" and "Move to…".
-//
-// It is also the only way to make a folder: a path that matches nothing is
-// offered as "Create …", and the folders along it come into being when the note
-// lands there. That is why there is no New folder button.
-//
-// A plain script rather than something under src/ — everything there is bundled
-// into the editor, and this is chrome around the editor, not part of it.
+// The folder picker behind "New note in…" and "Move to…", and the only way to
+// make a folder: a path that matches nothing is offered as "Create …".
+// A plain script, as src/ is bundled into the editor and this is not part of it.
 
 window.PathPrompt = (function () {
   const dialog = document.getElementById('path-prompt');
@@ -18,13 +13,12 @@ window.PathPrompt = (function () {
   let chosen = null;    // the path picked, set just before the dialog closes
   let folders = [];     // every existing folder path, root excluded
   let validate = null;  // caller's veto: destination -> error message or null
-  let rows = [];        // what the list is showing
+  let rows = [];
   let active = 0;
   let emptyMessage = '';
 
-  /// A loose mirror of the server's sanitizeRelPath. The server has the last
-  /// word on the name a folder ends up with; this exists so that the "Create …"
-  /// row can show the path you are actually going to get.
+  /// Approximates the server's sanitizeRelPath, so the "Create …" row shows the
+  /// path you will get.
   function cleanPath(text) {
     return text
       .split('/')
@@ -34,9 +28,8 @@ window.PathPrompt = (function () {
       .join('/');
   }
 
-  /// Ranks a folder against what has been typed, lower being better, or null
-  /// for no match at all. Slashes are matched like any other character, so
-  /// "jou/26" reaches journal/2026 without having to be spelled out.
+  /// Ranks a folder against the query, lower being better, null for no match.
+  /// Slashes match like any character, so "jou/26" finds journal/2026.
   function rank(folder, query) {
     if (!query) return 0;
     const path = folder.toLowerCase();
@@ -50,15 +43,13 @@ window.PathPrompt = (function () {
   }
 
   function buildRows() {
-    // A trailing slash means "inside this one" rather than being part of the
-    // name, so it is not matched against: after Tab completes to "journal/",
-    // journal itself still has to be offered.
+    // A trailing slash means "inside this one", so after Tab completes to
+    // "journal/", journal itself is still offered.
     const query = input.value.trim().replace(/\/+$/, '');
     const typed = cleanPath(input.value);
     rows = [];
 
-    // Create comes first: a path that is not there yet is almost certainly what
-    // you meant by typing it, so Enter should take it without any arrowing.
+    // First, as a path that does not exist yet is almost certainly what you meant.
     if (typed && !folders.includes(typed)) {
       rows.push({ value: typed, label: typed, kind: 'create', error: validate(typed) });
     }
@@ -72,21 +63,16 @@ window.PathPrompt = (function () {
     matches.sort((a, b) =>
       (b.exact - a.exact) ||
       (a.score - b.score) ||
-      // Nothing typed means the list is being browsed rather than searched, so
-      // it is left in the order the tree walk produced it — sort is stable. Once
-      // there is a query the shortest match is the likeliest one.
+      // Tree order while browsing; with a query the shortest match is likeliest.
       (query ? (a.value.length - b.value.length) || a.value.localeCompare(b.value) : 0));
     rows.push(...matches);
 
-    // The root has no text to type, so it is offered whenever the box is empty
-    // — which, for a move, is one Backspace-held away.
+    // The root has no name to type, so it is offered when the box is empty.
     if (!query && !validate('')) {
       rows.unshift({ value: '', label: 'Notes root', kind: 'root' });
     }
 
-    // An empty list has to say why. The typed path can be missing from it either
-    // because nothing is like it or because the caller ruled it out — moving a
-    // folder into one of its own children being the case that gets there.
+    // An empty list says why: nothing matches, or the caller ruled the path out.
     emptyMessage = rows.length ? '' : (validate(typed) || 'No folder matches');
 
     active = 0;
@@ -180,9 +166,8 @@ window.PathPrompt = (function () {
     if (e.target === dialog) dialog.close();
   });
 
-  /// Resolves with a folder path — '' for the notes root — or null if it was
-  /// dismissed. The path may well not exist yet; whoever asked passes it on to
-  /// the server, which creates it.
+  /// Resolves with a folder path, '' for the notes root, or null if dismissed.
+  /// The folder may not exist yet.
   function open(options) {
     if (dialog.open) return Promise.resolve(null);
     chosen = null;
@@ -193,8 +178,7 @@ window.PathPrompt = (function () {
     buildRows();
     dialog.showModal();
     input.focus();
-    // Caret at the end rather than a selected value: the prefilled path is
-    // where you already are, and typing continues from it.
+    // Not selected: the prefilled path is where you are, and typing continues it.
     input.setSelectionRange(input.value.length, input.value.length);
     return new Promise(resolve => { settle = resolve; });
   }

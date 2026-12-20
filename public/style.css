@@ -238,11 +238,7 @@ body { display: flex; }
 .shortcut-sep { color: #aaa; margin: 0 4px 0 2px; }
 
 /* ---------- Pickers ---------- */
-/*
- * A filter field over a list of rows: the folder picker (path-prompt.js) and
- * the note switcher (note-prompt.js) are the same thing over different rows,
- * so everything here is shared by both.
- */
+/* Shared by the folder picker (path-prompt.js) and the note switcher (note-prompt.js). */
 
 .picker-body { padding: 12px; }
 
@@ -333,17 +329,11 @@ body { display: flex; }
 
 /* ---------- Editor ---------- */
 /*
- * CodeMirror mounts as #editor > .cm-editor > .cm-scroller > .cm-content, one
- * .cm-line per line of the note. The live preview (src/live-preview/) hides
- * markdown's marks and puts cm-md-* classes on lines and spans; everything that
- * makes those look rendered is below. Every rule starts at #editor, so it
- * outranks the base theme CodeMirror injects without !important.
+ * Every rule starts at #editor, so it outranks the base theme CodeMirror
+ * injects without !important.
  *
- * The content is stretched to fill the entire pane — full width via the flex
- * chain, full height via flex: 1 — and the text column is created by padding
- * rather than by max-width. That way a click anywhere outside the sidebar
- * lands inside the editor and puts the caret on the nearest line, instead of
- * only working within a 760px strip.
+ * The content fills the pane and the text column is padding, not max-width, so
+ * a click anywhere beside the text puts the caret on the nearest line.
  */
 
 #editor-wrap {
@@ -400,6 +390,11 @@ body { display: flex; }
 
 #editor .cm-cursor { border-left: 1.5px solid #222; }
 
+/* drawSelection() paints the selection on a layer behind the text, so any
+   ground on the text itself hides it. Code's ground is therefore translucent:
+   --code-ground is #f1f1ee over the editor's #fafafa, and lets a selection
+   show through as a blue. */
+#editor { --code-ground: rgba(100, 100, 50, 0.06); }
 #editor .cm-selectionBackground { background: #d7e5fb; }
 #editor .cm-focused .cm-selectionBackground { background: #cfe1ff; }
 
@@ -415,7 +410,7 @@ body { display: flex; }
 
 #editor .cm-md-inline-code {
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-  background: #f1f1ee;
+  background: var(--code-ground);
   padding: 1px 4px;
   border-radius: 3px;
   font-size: 0.92em;
@@ -446,7 +441,7 @@ body { display: flex; }
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
   font-size: 0.85em;
   color: #888;
-  background: #f1f1ee;
+  background: var(--code-ground);
   padding: 1px 4px;
   border-radius: 3px;
 }
@@ -495,7 +490,7 @@ body { display: flex; }
 }
 
 #editor .cm-md-code-block {
-  background: #f1f1ee;
+  background: var(--code-ground);
   padding-inline: 14px;
 }
 
@@ -583,13 +578,46 @@ body { display: flex; }
 
 #editor .cm-md-table th { background: #f3f3f1; font-weight: 600; }
 
+/* ---------- Save status ---------- */
+
+/* Over everything, the sidebar drawer included: it says your typing is not
+   being kept. */
+#status {
+  position: fixed;
+  left: 50%;
+  bottom: calc(16px + env(safe-area-inset-bottom, 0px));
+  transform: translateX(-50%);
+  z-index: 30;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  max-width: calc(100vw - 32px);
+  padding: 8px 10px 8px 14px;
+  border-radius: 6px;
+  background: #fff4e5;
+  border: 1px solid #f0c48a;
+  color: #6b3d00;
+  font-size: 13px;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.12);
+}
+
+#status[hidden] { display: none; }
+
+#status-action {
+  font: inherit;
+  padding: 3px 10px;
+  border: 1px solid #d9a35c;
+  border-radius: 4px;
+  background: #fff;
+  color: inherit;
+  cursor: pointer;
+}
+
+#status-action:hover { background: #fdebd3; }
+
 /* ---------- Link prompt (Mod-K) ---------- */
-/*
- * src/link-prompt.js parks this inside the editor and positions it under the
- * start of the range being linked. While it is open the editor is unfocused,
- * so the browser stops drawing the selection — .link-prompt-target is the
- * decoration that stands in for it.
- */
+/* While the prompt has focus the browser draws no selection in the editor;
+   .link-prompt-target stands in for it. */
 
 .link-prompt {
   position: absolute;
@@ -619,11 +647,8 @@ body { display: flex; }
 #editor .link-prompt-target { background: #cfe1ff; }
 
 /* ---------- Small screens & touch ---------- */
-/*
- * Below 720px the sidebar becomes a drawer that slides in over the note, and a
- * top bar takes its place with the menu button, the note's name and a new-note
- * button. app.js toggles body.sidebar-open.
- */
+/* Below 720px the sidebar is a drawer over the note, open with body.sidebar-open,
+   and a top bar takes its place. */
 
 #topbar,
 #sidebar-backdrop { display: none; }

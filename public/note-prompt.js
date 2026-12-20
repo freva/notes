@@ -1,12 +1,5 @@
-// The note switcher behind Mod-Alt-O.
-//
-// A sibling of path-prompt.js: the same dialog, the same rows and the same keys,
-// over notes instead of folders. Simpler, because there is nothing to create and
-// nothing to veto — every row is a note that can be opened.
-//
-// A plain script rather than something under src/ for the same reason as the
-// folder picker: everything there is bundled into the editor, and this is chrome
-// around the editor, not part of it.
+// The note switcher behind Mod-Alt-O: path-prompt.js over notes, with nothing
+// to create or veto. A plain script for the same reason.
 
 window.NotePrompt = (function () {
   const dialog = document.getElementById('note-prompt');
@@ -17,12 +10,11 @@ window.NotePrompt = (function () {
   let settle = null;  // resolve of the promise the current open() handed out
   let chosen = null;  // the path picked, set just before the dialog closes
   let notes = [];     // every note that can be switched to
-  let rows = [];      // what the list is showing
+  let rows = [];
   let active = 0;
 
-  /// Ranks a note against what has been typed, lower being better, or null for
-  /// no match at all. The same three tiers as path-prompt.js, and matched over
-  /// "folder/name" so that naming the folder narrows the list the same way.
+  /// Ranks "folder/name" against the query, lower being better, null for no
+  /// match; the same tiers as path-prompt.js.
   function rank(haystack, query) {
     if (!query) return 0;
     const at = haystack.indexOf(query);
@@ -36,10 +28,7 @@ window.NotePrompt = (function () {
   function buildRows() {
     const query = input.value.trim().toLowerCase();
     rows = notes.filter(note => (note.score = rank(note.haystack, query)) !== null);
-    // Nothing typed means the list is being browsed rather than searched, so it
-    // keeps the order of the tree — sort is stable. Once there is a query, the
-    // better tier wins and the shortest match breaks the tie, since that is the
-    // note whose name is closest to what was typed.
+    // Tree order while browsing; with a query the shortest match is likeliest.
     rows.sort((a, b) =>
       (a.score - b.score) ||
       (query ? (a.haystack.length - b.haystack.length) || a.haystack.localeCompare(b.haystack) : 0));
@@ -68,8 +57,7 @@ window.NotePrompt = (function () {
       label.textContent = note.name;
       el.appendChild(label);
 
-      // Two notes can share a name in different folders, so where it lives is
-      // part of telling them apart.
+      // Tells apart notes of the same name in different folders.
       if (note.folder) {
         const aside = document.createElement('span');
         aside.className = 'picker-row-aside';
@@ -126,9 +114,8 @@ window.NotePrompt = (function () {
     if (e.target === dialog) dialog.close();
   });
 
-  /// Resolves with the path of the note to open, or null if it was dismissed.
-  /// `notes` is the tree's note entries — {name, path} — already filtered down
-  /// to the ones worth offering.
+  /// Resolves with the path of the note to open, or null if dismissed.
+  /// `options.notes` are note entries from the tree, {name, path}.
   function open(options) {
     if (dialog.open) return Promise.resolve(null);
     chosen = null;
@@ -136,8 +123,7 @@ window.NotePrompt = (function () {
       path: note.path,
       name: note.name.replace(/\.md$/, ''),
       folder: note.path.includes('/') ? note.path.slice(0, note.path.lastIndexOf('/')) : '',
-      // The extension is not matched against: nobody searches for ".md", and
-      // leaving it in would have every note match a query of "m".
+      // Without .md, which would make every note match "m".
       haystack: note.path.replace(/\.md$/, '').toLowerCase(),
     }));
     input.value = '';

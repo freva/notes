@@ -1,9 +1,6 @@
-// The note editor: CodeMirror over the markdown source, drawn as a live
-// preview (src/live-preview/). The text in the editor *is* the file — nothing
-// is parsed into a document model and serialized back — so a note round-trips
-// byte for byte and opening one never rewrites it.
-//
-// Exposed to public/app.js as the NotesEditor global (see `pnpm run build`).
+// The note editor: CodeMirror over the markdown source, drawn as a live preview.
+// The text in the editor is the file, so a note round-trips byte for byte.
+// Exposed to public/app.js as the NotesEditor global.
 
 import { history, historyKeymap, defaultKeymap } from '@codemirror/commands'
 import { markdown, markdownLanguage } from '@codemirror/lang-markdown'
@@ -24,8 +21,7 @@ export function configure(options) {
   onChange = options.onChange ?? null
 }
 
-/// Token classes, styled in style.css: the markdown ones for prose, the rest
-/// for the code inside fenced blocks.
+/// Token classes, styled in style.css.
 const highlighter = tagHighlighter([
   { tag: tags.strong, class: 'tok-strong' },
   { tag: tags.emphasis, class: 'tok-emphasis' },
@@ -50,9 +46,8 @@ function extensions() {
     dropCursor(),
     EditorView.lineWrapping,
     EditorView.contentAttributes.of({ spellcheck: 'true', autocapitalize: 'sentences' }),
-    // Formatting first, so Mod-I and Tab are ours rather than the defaults'
-    // (select-parent and nothing, respectively). markdown() adds its own
-    // keymap that continues lists on Enter and removes markers on Backspace.
+    // First, so Mod-I and Tab are ours rather than the defaults' (select parent,
+    // and nothing).
     formattingKeymap,
     markdown({ base: markdownLanguage, codeLanguages: languages }),
     keymap.of([...defaultKeymap, ...historyKeymap]),
@@ -72,10 +67,8 @@ function teardown() {
   view = null
 }
 
-/// Replace the editor with a fresh one holding `markdown`. A fresh state
-/// rather than a swapped document keeps the undo history scoped to one note.
-/// Returns the markdown it now holds — the same string, as nothing normalizes
-/// it — which is what later getMarkdown() calls are compared against.
+/// Replaces the editor with a fresh one holding `markdown`, so undo history is
+/// per note. Resolves with the markdown as the editor holds it.
 export async function load(root, markdown) {
   teardown()
   root.innerHTML = ''
@@ -103,6 +96,5 @@ export function focus() {
   view?.focus()
 }
 
-// An ES module has no global of its own; app.js and friends are classic
-// scripts, deferred so they run after this one, and find the editor here.
+// For app.js and the other classic scripts, deferred to run after this module.
 globalThis.NotesEditor = { configure, load, unload, getMarkdown, isLoaded, focus }

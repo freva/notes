@@ -21,8 +21,8 @@ import (
 	"golang.org/x/text/language"
 )
 
-// public/editor/ is built from src/ and deliberately not in git, so it
-// must be built (`pnpm run build`) before `go build` for it to be embedded.
+// public/editor/ is built from src/ and not in git: run `pnpm run build`
+// before `go build` to embed it.
 //
 //go:embed public
 var embedded embed.FS
@@ -56,10 +56,8 @@ func main() {
 	mux := http.NewServeMux()
 	mux.Handle("/", staticHandler(public))
 
-	// The open note is in the URL as /n/<path to the note>, so a reload or a pasted
-	// link lands on the same note. The client reads the path back out; here every
-	// such URL is simply the app. The /n/ prefix keeps note paths clear of /api and
-	// of the files in public/ — a note called app.js must not shadow the script.
+	// /n/<path> is the app with that note open. The prefix keeps note paths clear
+	// of /api and of public/, so a note called app.js cannot shadow the script.
 	index, err := fs.ReadFile(public, "index.html")
 	if err != nil {
 		log.Fatal(err)
@@ -145,8 +143,8 @@ func writeError(w http.ResponseWriter, err error, status int) {
 	writeJSON(w, status, map[string]string{"error": err.Error()})
 }
 
-// readBody decodes the JSON request body into a map, so that handlers can check
-// field types themselves the way the client may get them wrong.
+// readBody decodes the JSON request body into a map, so each handler checks the
+// types of the fields it needs.
 func readBody(w http.ResponseWriter, r *http.Request) map[string]any {
 	body := map[string]any{}
 	json.NewDecoder(http.MaxBytesReader(w, r.Body, 10<<20)).Decode(&body)
@@ -163,9 +161,8 @@ func resolveSafe(rel string) (string, error) {
 	return p, nil
 }
 
-// mtime in milliseconds, as a float like Node's stat.mtimeMs. It lets a client
-// that has been in the background tell whether the note it has open was written
-// in the meantime, without refetching it.
+// mtime is the modification time in milliseconds since the epoch, with a
+// fractional part.
 func mtime(info fs.FileInfo) float64 {
 	return float64(info.ModTime().UnixNano()) / 1e6
 }
@@ -222,7 +219,6 @@ func buildTree(dir string, coll *collate.Collator) ([]treeEntry, error) {
 }
 
 func handleTree(w http.ResponseWriter, r *http.Request) {
-	// Same order as the JavaScript String.localeCompare the client used to get.
 	tree, err := buildTree(".", collate.New(language.Und))
 	if err != nil {
 		writeError(w, err, http.StatusInternalServerError)
@@ -264,8 +260,8 @@ func cleanName(name string) string {
 	name = leadingHashes.ReplaceAllString(name, "")
 	name = badChars.ReplaceAllString(name, "")
 	name = strings.Join(strings.Fields(name), " ")
-	// At most 120 UTF-16 code units, which is what the limit counted when this
-	// was JavaScript, but never splitting a character.
+	// 120 UTF-16 code units, the limit existing filenames were cut to, so saving
+	// does not rename them. Never splits a character.
 	n := 0
 	for i, c := range name {
 		if n += utf16.RuneLen(c); n > 120 {
@@ -282,10 +278,8 @@ func sanitizeFilename(name string) string {
 	return "Untitled"
 }
 
-// A folder path as the client's folder picker sends it: typed by hand, and
-// quite possibly pointing at folders that do not exist yet. Every segment is
-// cleaned like a filename, and empty segments simply disappear — "" is the
-// notes root, which is a valid destination.
+// sanitizeRelPath cleans a hand-typed folder path a segment at a time, as
+// filenames are cleaned. "" is the notes root.
 func sanitizeRelPath(input string) string {
 	var segs []string
 	for _, seg := range strings.Split(input, "/") {
@@ -299,9 +293,8 @@ func sanitizeRelPath(input string) string {
 	return strings.Join(segs, "/")
 }
 
-// The folder a note is about to land in, brought into existence a level at a
-// time. Typing a path in the folder picker is the only way to make a folder,
-// so every folder in the tree was created here.
+// ensureFolder creates the folder at relPath with any missing parents, and
+// returns its resolved path.
 func ensureFolder(relPath string) (string, error) {
 	rel, err := resolveSafe(relPath)
 	if err != nil {
@@ -328,7 +321,7 @@ func uniquePath(dir, base, ext string) string {
 	return candidate
 }
 
-// jsString is the JavaScript String(value || ”) the folder fields were read with.
+// jsString converts a JSON value as JavaScript's String(value || "") does.
 func jsString(v any) string {
 	switch v := v.(type) {
 	case string:
@@ -375,8 +368,7 @@ func handlePutNote(w http.ResponseWriter, r *http.Request) {
 			}
 			finalPath = finalRel
 		}
-		// The client keeps this as the mtime of what it has on screen, so that its
-		// own save does not look like someone else's change on the next refresh.
+		// So the client can tell its own write from a change made elsewhere.
 		info, err := root.Stat(finalRel)
 		if err != nil {
 			return err
@@ -410,10 +402,8 @@ func handleCreateNote(w http.ResponseWriter, r *http.Request) {
 
 var unnamedNote = regexp.MustCompile(`^Untitled( \(\d+\))?\.md$`)
 
-// Throwing away a note that never became one. A new note is a file on disk
-// before it has a name or a word in it, so the client asks for this as soon as
-// you navigate away from an untouched one. Both conditions are checked here and
-// not just in the client, so that a stale path cannot delete real writing.
+// handleDiscardNote deletes a note that is still unnamed and empty. Both are
+// checked here, not only in the client, so a stale path cannot delete writing.
 func handleDiscardNote(w http.ResponseWriter, r *http.Request) {
 	err := func() error {
 		rel, err := resolveSafe(r.URL.Query().Get("path"))
