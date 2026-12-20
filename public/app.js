@@ -101,7 +101,7 @@ function syncUrl(path, push) {
 async function openNoteFromUrl() {
   const path = noteFromUrl();
   if (!path) return;
-  if (!findNote(path)) {
+  if (!findNote(path) && readStash(path) === null) {
     setCurrentNote(null);
     return;
   }
@@ -130,7 +130,98 @@ function findNote(path, items = treeData) {
   return null;
 }
 
+// ---------------- Server, and signing in again ----------------
+//
+// The app sits behind a login proxy, which answers a request without a valid
+// session by redirecting it to the login page on another origin — API calls
+// included. fetch cannot follow that, so a session running out used to look
+// like a network error, logged and ignored, while the note went on taking
+// edits it could not save. The server itself never redirects an API call, so
+// a redirect means exactly this: the page reloads, which goes through the
+// login and back, and whatever had not been saved is kept in localStorage over
+// the reload and saved once the note is open again.
+
+const STASH_PREFIX = 'notes:unsaved:';
+const RELOAD_KEY = 'notes:signin-reload';
+let signedOut = false;
+
+async function api(url, options = {}) {
+  const res = await fetch(url, { ...options, redirect: 'manual' });
+  if (res.type !== 'opaqueredirect') return res;
+  onSignedOut();
+  // Never settles: the page is on its way out, and every caller would otherwise
+  // report a failure, or carry on as though the request had gone through.
+  return new Promise(() => {});
+}
+
+function onSignedOut() {
+  if (signedOut) return;
+  signedOut = true;
+  clearTimeout(saveTimer);
+  saveTimer = null;
+  // A reload that lands back here signed out — the login did not take — would
+  // reload again, forever. Within a minute of the last one, ask instead.
+  let last = 0;
+  try { last = Number(sessionStorage.getItem(RELOAD_KEY)) || 0; } catch {}
+  if (canStash() && Date.now() - last > 60_000) {
+    try { sessionStorage.setItem(RELOAD_KEY, String(Date.now())); } catch {}
+    location.reload();
+    return;
+  }
+  showStatus('Signed out — changes are not being saved.', {
+    label: 'Sign in',
+    onClick: () => location.reload(),
+  });
+}
+
+/// Only reload by itself when the unsaved text can be carried over the reload.
+function canStash() {
+  try {
+    localStorage.setItem(STASH_PREFIX, '');
+    localStorage.removeItem(STASH_PREFIX);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function readStash(path) {
+  try { return localStorage.getItem(STASH_PREFIX + path); } catch { return null; }
+}
+
+function writeStash(path, content) {
+  try { localStorage.setItem(STASH_PREFIX + path, content); } catch {}
+}
+
+function clearStash(path) {
+  try { localStorage.removeItem(STASH_PREFIX + path); } catch {}
+}
+
+// ---------------- Status ----------------
+//
+// The one place a failure to save is shown. Until then it stays out of the way.
+
+const statusEl = document.getElementById('status');
+const statusText = document.getElementById('status-text');
+const statusButton = document.getElementById('status-action');
+
+function showStatus(text, action = null) {
+  statusText.textContent = text;
+  statusButton.hidden = !action;
+  if (action) {
+    statusButton.textContent = action.label;
+    statusButton.onclick = action.onClick;
+  }
+  statusEl.hidden = false;
+}
+
+function hideStatus() {
+  statusEl.hidden = true;
+}
+
 // ---------------- Save & load ----------------
+
+const SAVE_RETRY_MS = 5000;
 
 function scheduleSave() {
   if (!currentNotePath) return;
@@ -145,14 +236,16 @@ async function saveNote() {
   if (content === lastSavedContent) return;
   const pathBeingSaved = currentNotePath;
   try {
-    const res = await fetch('/api/note', {
+    const res = await api('/api/note', {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ path: pathBeingSaved, content }),
     });
-    if (!res.ok) throw new Error('Save failed');
+    if (!res.ok) throw new Error(`Save failed: ${res.status}`);
     const data = await res.json();
     lastSavedContent = content;
+    clearStash(pathBeingSaved);
+    hideStatus();
     if (currentNotePath === pathBeingSaved) {
       currentNoteMtime = data.mtime;
       if (data.path && data.path !== pathBeingSaved) setCurrentNote(data.path);
@@ -160,6 +253,9 @@ async function saveNote() {
     await loadTree();
   } catch (err) {
     console.error('Save error:', err);
+    showStatus('Not saved — could not reach the server. Retrying…');
+    // Typing again schedules its own save; this one is for when it stops.
+    if (!saveTimer) saveTimer = setTimeout(saveNote, SAVE_RETRY_MS);
   }
 }
 
@@ -176,7 +272,7 @@ function isDiscardable() {
 }
 
 function discardRequest(path, keepalive = false) {
-  return fetch('/api/note?path=' + encodeURIComponent(path), { method: 'DELETE', keepalive });
+  return api('/api/note?path=' + encodeURIComponent(path), { method: 'DELETE', keepalive });
 }
 
 /// Writes the note out now, ahead of anything that depends on its path. The save
@@ -188,12 +284,18 @@ async function flushCurrentNote() {
   await saveNote(); // Returns immediately when nothing has changed.
 }
 
+/// True while the note on screen has edits the server does not have.
+function hasUnsavedEdits() {
+  return !!currentNotePath && NotesEditor.isLoaded() && NotesEditor.getMarkdown() !== lastSavedContent;
+}
+
 /// Everything that has to happen before currentNotePath stops being the note on
 /// screen: the pending save is flushed, or the note is dropped if it never
 /// became anything. Not called when the note has just been deleted — flushing
-/// then would write it straight back.
+/// then would write it straight back. False when the save failed: the note
+/// then stays on screen, retrying, rather than going with what was typed.
 async function leaveCurrentNote() {
-  if (!currentNotePath) return;
+  if (!currentNotePath) return true;
   clearTimeout(saveTimer);
   saveTimer = null;
   if (isDiscardable()) {
@@ -202,9 +304,10 @@ async function leaveCurrentNote() {
     } catch (err) {
       console.error('Discard error:', err); // An empty note left behind is harmless.
     }
-    return;
+    return true;
   }
   await saveNote();
+  return !hasUnsavedEdits();
 }
 
 /// True when `path` is the note on screen, whose live path is currentNotePath —
@@ -214,7 +317,7 @@ function isCurrentNote(path) {
 }
 
 async function fetchNote(path) {
-  const res = await fetch('/api/note?path=' + encodeURIComponent(path));
+  const res = await api('/api/note?path=' + encodeURIComponent(path));
   if (!res.ok) throw new Error('Failed to load note');
   return res.json();
 }
@@ -239,11 +342,26 @@ const IS_TOUCH = matchMedia('(pointer: coarse)').matches;
 
 async function openNote(path, { push = true, focus = !IS_TOUCH } = {}) {
   if (currentNotePath === path) return;
-  await leaveCurrentNote();
+  if (!(await leaveCurrentNote())) {
+    syncUrl(currentNotePath, false); // Back/forward already moved the URL.
+    return;
+  }
   try {
-    const data = await fetchNote(path);
+    // Edits that a lapsed session kept from being saved, carried over the
+    // reload that signed in again (see api()). They were typed over what is on
+    // disk, so they win, as they would have had the save gone through — even
+    // over a note that has been deleted since, which saving them recreates.
+    const unsaved = readStash(path);
+    const data = unsaved !== null && !findNote(path)
+      ? { content: '', mtime: null }
+      : await fetchNote(path);
     setCurrentNote(path, { push });
-    if (!(await showNote(data))) return;
+    if (!(await showNote(unsaved === null ? data : { ...data, content: unsaved }))) return;
+    if (unsaved !== null) {
+      lastSavedContent = data.content;
+      if (unsaved === data.content) clearStash(path);
+      else await saveNote();
+    }
     await loadTree();
     if (focus) NotesEditor.focus();
   } catch (err) {
@@ -284,6 +402,9 @@ function refreshFromDisk() {
       // pending cannot be thrown away by the reload — it wins, as it would have
       // once the debounced save fired.
       await flushCurrentNote();
+      // A save that failed is being retried; reloading now would replace what
+      // it is trying to save with what is on disk.
+      if (hasUnsavedEdits()) return;
       await loadTree();
       if (!currentNotePath) return;
       const entry = findNote(currentNotePath);
@@ -326,7 +447,8 @@ window.addEventListener('focus', () => { refreshFromDisk(); });
 // ---------------- Sidebar / tree ----------------
 
 async function loadTree() {
-  const res = await fetch('/api/tree');
+  const res = await api('/api/tree');
+  if (!res.ok) throw new Error(`Failed to load notes: ${res.status}`);
   treeData = await res.json();
   treeEl.innerHTML = '';
   renderTreeLevel(treeData, treeEl, '');
@@ -441,7 +563,7 @@ function startRename(entry, item) {
     input.replaceWith(restored);
     if (!commit || !newName || newName === oldName) return;
     try {
-      const res = await fetch('/api/rename', {
+      const res = await api('/api/rename', {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ path: item.path, name: newName }),
@@ -544,7 +666,7 @@ async function moveEntry(from, to) {
     if (movingCurrent) from = currentNotePath;
   }
   try {
-    const res = await fetch('/api/move', {
+    const res = await api('/api/move', {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ from, to }),
@@ -583,7 +705,7 @@ async function deleteEntry(item) {
     clearTimeout(saveTimer);
     saveTimer = null;
   }
-  await fetch('/api/entry?path=' + encodeURIComponent(item.path), { method: 'DELETE' });
+  await api('/api/entry?path=' + encodeURIComponent(item.path), { method: 'DELETE' });
   if (hitsCurrent) await closeNote();
   expandedFolders.delete(item.path);
   await loadTree();
@@ -605,7 +727,7 @@ function deleteCurrentNote() {
 /// `folder` can be a path that does not exist yet — the server makes every level
 /// of it — which is what lets the folder picker replace creating folders by hand.
 async function createNote(folder = '') {
-  const res = await fetch('/api/note', {
+  const res = await api('/api/note', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ folder }),
@@ -907,6 +1029,12 @@ setupShortcutHelp();
 window.addEventListener('beforeunload', () => {
   if (!currentNotePath || !NotesEditor.isLoaded()) return;
   clearTimeout(saveTimer);
+  if (signedOut) {
+    // Saving cannot work now; the page reloads through the login and saves
+    // this when the note is open again, in openNote().
+    if (hasUnsavedEdits() && !isDiscardable()) writeStash(currentNotePath, NotesEditor.getMarkdown());
+    return;
+  }
   if (isDiscardable()) {
     discardRequest(currentNotePath, true);
     return;
