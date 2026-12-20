@@ -400,6 +400,11 @@ body { display: flex; }
 
 #editor .cm-cursor { border-left: 1.5px solid #222; }
 
+/* drawSelection() paints the selection on a layer behind the text, so any
+   ground on the text itself hides it. Code's ground is therefore translucent:
+   --code-ground is #f1f1ee over the editor's #fafafa, and lets a selection
+   show through as a blue. */
+#editor { --code-ground: rgba(100, 100, 50, 0.06); }
 #editor .cm-selectionBackground { background: #d7e5fb; }
 #editor .cm-focused .cm-selectionBackground { background: #cfe1ff; }
 
@@ -415,7 +420,7 @@ body { display: flex; }
 
 #editor .cm-md-inline-code {
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-  background: #f1f1ee;
+  background: var(--code-ground);
   padding: 1px 4px;
   border-radius: 3px;
   font-size: 0.92em;
@@ -446,7 +451,7 @@ body { display: flex; }
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
   font-size: 0.85em;
   color: #888;
-  background: #f1f1ee;
+  background: var(--code-ground);
   padding: 1px 4px;
   border-radius: 3px;
 }
@@ -495,7 +500,7 @@ body { display: flex; }
 }
 
 #editor .cm-md-code-block {
-  background: #f1f1ee;
+  background: var(--code-ground);
   padding-inline: 14px;
 }
 
