@@ -1,13 +1,5 @@
-// Mod-K: a one-field prompt for turning the selection into a link.
-//
-// The prompt is one absolutely positioned element inside the editor (see
-// `.link-prompt` in style.css; .cm-editor is the positioning parent). Its
-// input is outside .cm-content, so CodeMirror never sees the typing in it; the
-// target range lives in a state field instead, where a decoration keeps it
-// highlighted while the editor is unfocused.
-//
-// On apply the source is rewritten: `text` becomes `[text](url)`, an existing
-// link gets its URL replaced, and an emptied field unlinks it.
+// Mod-K: a one-field prompt that links the selection. The target range is kept
+// in a state field, so it stays highlighted while the prompt has focus.
 
 import { syntaxTree } from '@codemirror/language'
 import { StateEffect, StateField } from '@codemirror/state'

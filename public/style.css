@@ -238,11 +238,7 @@ body { display: flex; }
 .shortcut-sep { color: #aaa; margin: 0 4px 0 2px; }
 
 /* ---------- Pickers ---------- */
-/*
- * A filter field over a list of rows: the folder picker (path-prompt.js) and
- * the note switcher (note-prompt.js) are the same thing over different rows,
- * so everything here is shared by both.
- */
+/* Shared by the folder picker (path-prompt.js) and the note switcher (note-prompt.js). */
 
 .picker-body { padding: 12px; }
 
@@ -333,17 +329,11 @@ body { display: flex; }
 
 /* ---------- Editor ---------- */
 /*
- * CodeMirror mounts as #editor > .cm-editor > .cm-scroller > .cm-content, one
- * .cm-line per line of the note. The live preview (src/live-preview/) hides
- * markdown's marks and puts cm-md-* classes on lines and spans; everything that
- * makes those look rendered is below. Every rule starts at #editor, so it
- * outranks the base theme CodeMirror injects without !important.
+ * Every rule starts at #editor, so it outranks the base theme CodeMirror
+ * injects without !important.
  *
- * The content is stretched to fill the entire pane — full width via the flex
- * chain, full height via flex: 1 — and the text column is created by padding
- * rather than by max-width. That way a click anywhere outside the sidebar
- * lands inside the editor and puts the caret on the nearest line, instead of
- * only working within a 760px strip.
+ * The content fills the pane and the text column is padding, not max-width, so
+ * a click anywhere beside the text puts the caret on the nearest line.
  */
 
 #editor-wrap {
@@ -626,12 +616,8 @@ body { display: flex; }
 #status-action:hover { background: #fdebd3; }
 
 /* ---------- Link prompt (Mod-K) ---------- */
-/*
- * src/link-prompt.js parks this inside the editor and positions it under the
- * start of the range being linked. While it is open the editor is unfocused,
- * so the browser stops drawing the selection — .link-prompt-target is the
- * decoration that stands in for it.
- */
+/* While the prompt has focus the browser draws no selection in the editor;
+   .link-prompt-target stands in for it. */
 
 .link-prompt {
   position: absolute;
@@ -661,11 +647,8 @@ body { display: flex; }
 #editor .link-prompt-target { background: #cfe1ff; }
 
 /* ---------- Small screens & touch ---------- */
-/*
- * Below 720px the sidebar becomes a drawer that slides in over the note, and a
- * top bar takes its place with the menu button, the note's name and a new-note
- * button. app.js toggles body.sidebar-open.
- */
+/* Below 720px the sidebar is a drawer over the note, open with body.sidebar-open,
+   and a top bar takes its place. */
 
 #topbar,
 #sidebar-backdrop { display: none; }

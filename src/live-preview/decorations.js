@@ -1,14 +1,9 @@
-// What the live preview draws, and when the source comes back.
+// What the live preview draws. A construct's source comes back while the cursor
+// is in it: line marks for the cursor's line, inline marks for the span it
+// touches, and a code block or table whole.
 //
-// Markdown is drawn as it renders, with the source of a construct shown again
-// while the cursor is in it, so it can be edited. Line marks (`#`, `>`, `-`)
-// come back for the cursor's line, inline marks (`**`, `` ` ``, a link's URL)
-// for the span the cursor touches, and a code block or table for the whole
-// block.
-//
-// `focused` matters because the cursor sits at the start of the file before
-// anyone clicks in: an unfocused editor reveals nothing, so a note opens
-// looking fully rendered.
+// An unfocused editor reveals nothing, as the cursor sits at the start of a note
+// before anyone clicks in.
 
 import { syntaxTree } from '@codemirror/language'
 import { Decoration } from '@codemirror/view'
@@ -267,10 +262,8 @@ class LivePreviewBuilder {
     }
   }
 
-  /// Indents each list line by its depth and hangs an item's marker in front
-  /// of its text, so wrapped lines line up under the text. The source's own
-  /// indentation is hidden, since the depth draws it; a code block inside an
-  /// item keeps its spaces.
+  /// Indents list lines by depth in place of their own indentation, with the
+  /// marker hanging so wrapped lines align. A code block keeps its spaces.
   drawListLines() {
     const { doc } = this.state
     for (const [number, { depth, first }] of this.listLines) {

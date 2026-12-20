@@ -1,17 +1,6 @@
-// Formatting commands and the keymap that reaches them.
-//
-// The note is markdown source, so every command is a text edit: Mod-B wraps
-// the selection in `**`, Mod-Alt-2 rewrites a line's prefix to `## `, and so
-// on. Inline toggles look at the syntax tree first, so Mod-B inside bold text
-// unwraps it rather than nesting another pair of markers.
-//
-//   Mod-B          bold                 Mod-Alt-0       plain paragraph
-//   Mod-I          italic               Mod-Alt-1…6     heading 1 to 6
-//   Mod-E          inline code          Mod-Alt-7       numbered list
-//   Mod-Shift-X    strikethrough        Mod-Alt-8       bullet list
-//   Mod-Alt-X      strikethrough        Mod-Shift-B     block quote
-//   Mod-K          link (link-prompt.js) Mod-Alt-C      code block
-//   Tab/Shift-Tab  indent/outdent
+// Formatting commands and their keymap. Every command is a text edit on the
+// markdown source; inline toggles check the syntax tree, so Mod-B inside bold
+// text unwraps it rather than nesting another pair of markers.
 
 import { indentLess, indentMore } from '@codemirror/commands'
 import { syntaxTree } from '@codemirror/language'
@@ -33,9 +22,8 @@ function enclosing(state, name, from, to) {
   return null
 }
 
-/// Toggles `marker` around each selection range. Inside an existing `node`
-/// of that kind the markers come off; otherwise they go on, and an empty
-/// selection gets an empty pair with the cursor between.
+/// A command that toggles `marker` around each selection range, unwrapping
+/// it inside an existing `nodeName`.
 function toggleInline(marker, nodeName, markName) {
   return (view) => {
     const { state } = view
@@ -166,8 +154,8 @@ function toggleQuote(view) {
 
 // ---------------- Code block ----------------
 
-/// Mod-Alt-C: fences the selected lines, or takes the fences off the block the
-/// cursor is in. On an empty line it opens an empty block.
+/// Fences the selected lines, or takes the fences off the block the cursor is
+/// in. On an empty line it opens an empty block.
 function toggleCodeBlock(view) {
   const { state } = view
   const { main } = state.selection
@@ -206,8 +194,8 @@ function toggleCodeBlock(view) {
 
 // ---------------- Lists ----------------
 
-/// Tab and Shift-Tab indent and outdent. In a list that nests or un-nests the
-/// item; elsewhere it shifts the line, which is how you start a nested list.
+/// Tab nests a list item and is otherwise left to the browser; Shift-Tab
+/// outdents any line.
 function inList(state) {
   return selectedLines(state).some((line) => LIST.test(line.text.trimStart()))
 }
@@ -217,9 +205,8 @@ const outdentList = (view) => indentLess(view)
 
 // ---------------- Task shortcut ----------------
 
-/// `[] `, `[ ] ` or `[x] ` at the start of a line makes it a task, wrapping it
-/// in a bullet on the way; `- [] ` gets the space it needs to parse. Typing
-/// `- [ ] ` in full needs no help, it already is one.
+/// `[] `, `[ ] ` or `[x] ` at the start of a line makes it a task, adding a
+/// bullet, and `- [] ` gets the space it needs to parse.
 const TASK_START = /^([ \t]*)(?:([-*+]|\d{1,9}[.)]) )?\[([ xX]?)\]$/
 
 export const taskShortcut = EditorView.inputHandler.of((view, from, to, text) => {

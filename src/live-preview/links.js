@@ -13,10 +13,8 @@ export function referenceKey(label) {
     .toLowerCase()
 }
 
-/// A parsed destination as the browser takes it. The parser keeps the `<...>`
-/// that lets a destination hold spaces, and its backslash escapes and
-/// entities, so the delimiters come off, `\(` and `&amp;` decode, and the
-/// spaces are encoded.
+/// A parsed link destination as the browser takes it: without `<...>`, with
+/// escapes and entities decoded and spaces encoded.
 export function normalizeDestination(raw) {
   const bare = raw.startsWith('<') && raw.endsWith('>') ? raw.slice(1, -1) : raw
   return markdownText(bare).replace(/\s/g, (space) => encodeURIComponent(space))

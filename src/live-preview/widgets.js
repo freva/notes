@@ -49,9 +49,7 @@ export class BulletWidget extends WidgetType {
   }
 }
 
-/// A task item's `- [ ]` or `- [x]`, drawn as a checkbox. Clicking it rewrites
-/// the marker in the document (see `toggleTask` in ./index.js), so the change
-/// is saved and undone like any typed edit.
+/// A task item's `- [ ]` or `- [x]`, drawn as a checkbox.
 export class TaskWidget extends WidgetType {
   constructor(checked, label) {
     super()
