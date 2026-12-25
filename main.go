@@ -15,6 +15,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 	"unicode/utf16"
 
 	"golang.org/x/text/collate"
@@ -52,6 +53,11 @@ func main() {
 	if root, err = os.OpenRoot(notesDir); err != nil {
 		log.Fatal(err)
 	}
+	go func() {
+		for ; ; time.Sleep(time.Hour) {
+			purgeTrash()
+		}
+	}()
 
 	mux := http.NewServeMux()
 	mux.Handle("/", staticHandler(public))
@@ -521,6 +527,51 @@ func handleMove(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+// Deleted entries go to .trash/<time of deletion>/<path they had>, which the tree
+// does not show, and are removed for good after trashKeep. The time is in the name
+// because moving a file leaves its mtime alone. To restore one, move it back.
+const (
+	trashDir   = ".trash"
+	trashStamp = "2006-01-02T15-04-05Z"
+	trashKeep  = 10 * 24 * time.Hour
+)
+
+func moveToTrash(rel string) error {
+	if _, err := root.Lstat(rel); errors.Is(err, fs.ErrNotExist) {
+		return nil // Already gone is the outcome we wanted.
+	} else if err != nil {
+		return err
+	}
+	dir := uniquePath(trashDir, time.Now().UTC().Format(trashStamp), "")
+	target := path.Join(dir, rel)
+	if err := root.MkdirAll(path.Dir(target), 0o777); err != nil {
+		return err
+	}
+	return root.Rename(rel, target)
+}
+
+func purgeTrash() {
+	entries, err := fs.ReadDir(root.FS(), trashDir)
+	if err != nil {
+		if !errors.Is(err, fs.ErrNotExist) {
+			log.Printf("Reading trash: %v", err)
+		}
+		return
+	}
+	for _, entry := range entries {
+		// Cut, as uniquePath may have added " (2)". Anything not named by
+		// moveToTrash is left alone.
+		name := entry.Name()
+		deleted, err := time.Parse(trashStamp, name[:min(len(name), len(trashStamp))])
+		if err != nil || time.Since(deleted) < trashKeep {
+			continue
+		}
+		if err := root.RemoveAll(path.Join(trashDir, name)); err != nil {
+			log.Printf("Emptying trash: %v", err)
+		}
+	}
+}
+
 func handleDeleteEntry(w http.ResponseWriter, r *http.Request) {
 	err := func() error {
 		rel, err := resolveSafe(r.URL.Query().Get("path"))
@@ -530,7 +581,7 @@ func handleDeleteEntry(w http.ResponseWriter, r *http.Request) {
 		if rel == "." {
 			return errors.New("Cannot delete root")
 		}
-		if err := root.RemoveAll(rel); err != nil {
+		if err := moveToTrash(rel); err != nil {
 			return err
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"ok": true})

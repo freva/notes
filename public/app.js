@@ -647,7 +647,7 @@ async function moveEntry(from, to) {
 // ---------------- CRUD helpers ----------------
 
 async function deleteEntry(item) {
-  if (!confirm(`Delete ${item.name}?`)) return;
+  if (!confirm(`Delete ${item.name}? It stays in .trash for 10 days.`)) return;
   const hitsCurrent = currentNotePath === item.path ||
       (item.type === 'folder' && currentNotePath && currentNotePath.startsWith(item.path + '/'));
   // Drop, not flush, a queued save: it would write the note back after the
@@ -656,7 +656,13 @@ async function deleteEntry(item) {
     clearTimeout(saveTimer);
     saveTimer = null;
   }
-  await api('/api/entry?path=' + encodeURIComponent(item.path), { method: 'DELETE' });
+  const res = await api('/api/entry?path=' + encodeURIComponent(item.path), { method: 'DELETE' });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    alert(err.error || 'Delete failed');
+    if (hitsCurrent) scheduleSave();
+    return;
+  }
   if (hitsCurrent) await closeNote();
   expandedFolders.delete(item.path);
   await loadTree();
