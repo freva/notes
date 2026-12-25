@@ -344,6 +344,19 @@ body { display: flex; }
   overflow-y: auto;
 }
 
+/* Drawn in the space above the note's first line, taking none of its own. */
+#modified {
+  position: relative;
+  top: 24px;
+  z-index: 1;
+  height: 0;
+  padding: 0 max(64px, calc((100% - 632px) / 2));
+  font-size: 11px;
+  line-height: 16px;
+  color: #999;
+  pointer-events: none;
+}
+
 #editor { display: none; }
 
 #editor.visible {
@@ -728,7 +741,9 @@ body { display: flex; }
   #tree,
   #editor-wrap { overscroll-behavior: contain; }
 
-  #editor .cm-content { padding: 20px 18px 50vh; }
+  #modified { top: 8px; padding: 0 18px; }
+
+  #editor .cm-content { padding: 28px 18px 50vh; }
 
   #editor .cm-md-h1 { font-size: 1.75em; }
   #editor .cm-md-h2 { font-size: 1.4em; }

@@ -6,13 +6,14 @@ const editorWrap = document.getElementById('editor-wrap');
 const treeEl = document.getElementById('tree');
 const newNoteBtn = document.getElementById('new-note');
 const topbarTitle = document.getElementById('topbar-title');
+const modifiedEl = document.getElementById('modified');
 
 // Chords are written as CodeMirror writes them: 'Mod' is Cmd on a Mac, Ctrl elsewhere.
 const IS_MAC = /Mac|iP(hone|ad|od)/.test(navigator.platform || navigator.userAgent);
 
 const KEY_LABELS = IS_MAC
-  ? { Mod: '⌘', Alt: '⌥', Shift: '⇧' }
-  : { Mod: 'Ctrl', Alt: 'Alt', Shift: 'Shift' };
+  ? { Mod: '⌘', Alt: '⌥', Shift: '⇧', ArrowUp: '↑', ArrowDown: '↓' }
+  : { Mod: 'Ctrl', Alt: 'Alt', Shift: 'Shift', ArrowUp: '↑', ArrowDown: '↓' };
 
 let currentNotePath = null;
 // mtime of the file when this tab last read or wrote it.
@@ -56,6 +57,17 @@ function setCurrentNote(path, { push = false } = {}) {
   document.title = name ? `${name} - Notes` : 'Notes';
   topbarTitle.textContent = name || 'Notes';
   syncUrl(path, push);
+}
+
+const MODIFIED_FORMAT = new Intl.DateTimeFormat(undefined, {
+  dateStyle: 'medium', timeStyle: 'short', hourCycle: 'h23',
+});
+
+/// The one place currentNoteMtime is assigned, so the time shown follows it.
+function setNoteMtime(mtime) {
+  currentNoteMtime = mtime;
+  modifiedEl.hidden = !mtime;
+  modifiedEl.textContent = mtime ? `Modified ${MODIFIED_FORMAT.format(mtime)}` : '';
 }
 
 // ---------------- URL ----------------
@@ -226,7 +238,7 @@ async function saveNote() {
     clearStash(pathBeingSaved);
     hideStatus();
     if (currentNotePath === pathBeingSaved) {
-      currentNoteMtime = data.mtime;
+      setNoteMtime(data.mtime);
       if (data.path && data.path !== pathBeingSaved) setCurrentNote(data.path);
     }
     await loadTree();
@@ -300,7 +312,7 @@ async function showNote(data) {
   const normalized = await NotesEditor.load(editor, data.content);
   if (normalized === null) return false;
   lastSavedContent = normalized;
-  currentNoteMtime = data.mtime;
+  setNoteMtime(data.mtime);
   editor.classList.add('visible');
   editorWrap.classList.add('has-note');
   return true;
@@ -341,7 +353,7 @@ async function openNote(path, { push = true, focus = !IS_TOUCH } = {}) {
 
 async function closeNote() {
   setCurrentNote(null);
-  currentNoteMtime = null;
+  setNoteMtime(null);
   lastSavedContent = '';
   clearTimeout(saveTimer);
   saveTimer = null;
@@ -842,6 +854,7 @@ const SHORTCUT_GROUPS = [
       { keys: ['Mod-Shift-B'], label: 'Block quote' },
       { keys: ['Mod-Alt-C'], label: 'Code block' },
       { keys: ['Tab', 'Shift-Tab'], label: 'Indent / outdent list item' },
+      { keys: ['Alt-ArrowUp', 'Alt-ArrowDown'], label: 'Move line up / down' },
     ],
   },
   {
