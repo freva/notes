@@ -15,6 +15,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 	"unicode/utf16"
 
@@ -344,6 +345,9 @@ func jsString(v any) string {
 	return ""
 }
 
+// saveMu keeps another save from landing between a save's version check and its write.
+var saveMu sync.Mutex
+
 func handlePutNote(w http.ResponseWriter, r *http.Request) {
 	err := func() error {
 		body := readBody(w, r)
@@ -355,6 +359,19 @@ func handlePutNote(w http.ResponseWriter, r *http.Request) {
 		rel, err := resolveSafe(relPath)
 		if err != nil {
 			return err
+		}
+		saveMu.Lock()
+		defer saveMu.Unlock()
+		// The mtime of the file the edits were made to. Without one the file is
+		// written whatever it holds.
+		if base, ok := body["mtime"].(float64); ok {
+			info, err := root.Stat(rel)
+			if err != nil && !errors.Is(err, fs.ErrNotExist) {
+				return err
+			}
+			if err != nil || mtime(info) != base {
+				return &httpError{http.StatusConflict, "The note was changed or deleted since it was opened"}
+			}
 		}
 		if err := root.MkdirAll(path.Dir(rel), 0o777); err != nil {
 			return err

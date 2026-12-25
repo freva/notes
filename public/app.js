@@ -110,7 +110,9 @@ async function openNoteFromUrl() {
 window.addEventListener('popstate', async () => {
   const path = noteFromUrl();
   if (!path) {
-    if (currentNotePath) await closeNote();
+    if (!currentNotePath) return;
+    if (await leaveCurrentNote()) await closeNote();
+    else syncUrl(currentNotePath, false); // Back already moved the URL.
   } else if (path !== currentNotePath) {
     await openNote(path, { push: false });
   }
@@ -178,12 +180,21 @@ function canStash() {
   }
 }
 
+/// The edits kept for `path` as { content, mtime }, mtime being that of the file
+/// they were made to. Null when there are none.
 function readStash(path) {
-  try { return localStorage.getItem(STASH_PREFIX + path); } catch { return null; }
+  let raw = null;
+  try { raw = localStorage.getItem(STASH_PREFIX + path); } catch {}
+  if (raw === null) return null;
+  try {
+    const stash = JSON.parse(raw);
+    if (typeof stash?.content === 'string') return stash;
+  } catch {}
+  return { content: raw, mtime: null }; // Kept by a version that stored only the text.
 }
 
-function writeStash(path, content) {
-  try { localStorage.setItem(STASH_PREFIX + path, content); } catch {}
+function writeStash(path, content, mtime) {
+  try { localStorage.setItem(STASH_PREFIX + path, JSON.stringify({ content, mtime })); } catch {}
 }
 
 function clearStash(path) {
@@ -220,22 +231,46 @@ function scheduleSave() {
   saveTimer = setTimeout(saveNote, 800);
 }
 
-async function saveNote() {
+// What the last save sent, whether or not its response arrived.
+let lastSentContent = null;
+let saving = false;
+// The file changed under the edits on screen, so they cannot be saved.
+let conflict = false;
+let saveQueue = Promise.resolve();
+
+/// One save at a time: each names the version the one before it produced.
+function saveNote() {
   saveTimer = null;
+  saveQueue = saveQueue.then(writeNote);
+  return saveQueue;
+}
+
+async function writeNote() {
   if (!currentNotePath || !NotesEditor.isLoaded()) return;
   const content = NotesEditor.getMarkdown();
   if (content === lastSavedContent) return;
   const pathBeingSaved = currentNotePath;
+  const sentBefore = lastSentContent;
+  saving = true;
   try {
-    const res = await api('/api/note', {
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ path: pathBeingSaved, content }),
-    });
+    let res = await putNote(pathBeingSaved, content);
+    if (res.status === 409) {
+      const mtime = await unchangedMtime(pathBeingSaved, [lastSavedContent, sentBefore, content]);
+      if (currentNotePath !== pathBeingSaved) return; // Deleted or closed meanwhile.
+      if (mtime !== null) {
+        setNoteMtime(mtime);
+        res = await putNote(pathBeingSaved, content);
+      }
+    }
+    if (res.status === 409) {
+      if (currentNotePath === pathBeingSaved) onConflict();
+      return;
+    }
     if (!res.ok) throw new Error(`Save failed: ${res.status}`);
     const data = await res.json();
     lastSavedContent = content;
     clearStash(pathBeingSaved);
+    conflict = false;
     hideStatus();
     if (currentNotePath === pathBeingSaved) {
       setNoteMtime(data.mtime);
@@ -247,7 +282,48 @@ async function saveNote() {
     showStatus('Not saved — could not reach the server. Retrying…');
     // Unless typing during the request already scheduled one.
     if (!saveTimer) saveTimer = setTimeout(saveNote, SAVE_RETRY_MS);
+  } finally {
+    saving = false;
   }
+}
+
+function putNote(path, content, keepalive = false) {
+  lastSentContent = content;
+  return api('/api/note', {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ path, content, mtime: currentNoteMtime }),
+    keepalive,
+  });
+}
+
+/// The file's mtime if a refused save was refused over nothing: the file was only
+/// touched, or holds an earlier save from here whose response never arrived. Null
+/// if it holds someone else's text or is gone.
+async function unchangedMtime(path, ours) {
+  const res = await api('/api/note?path=' + encodeURIComponent(path));
+  if (res.status === 404) return null;
+  if (!res.ok) throw new Error(`Failed to load note: ${res.status}`);
+  const data = await res.json();
+  return ours.includes(data.content) ? data.mtime : null;
+}
+
+/// Leaves both versions alone: the file as it is and the edits on screen, for the
+/// user to sort out. Leaving the note asks first.
+function onConflict() {
+  conflict = true;
+  // The edits are on screen, and kept they would hide the file from a new tab.
+  clearStash(currentNotePath);
+  showStatus('Not saved — this note was changed or deleted elsewhere.', {
+    label: 'Open latest',
+    onClick: () => window.open(urlFor(currentNotePath), '_blank'),
+  });
+}
+
+function clearConflict() {
+  if (!conflict) return;
+  conflict = false;
+  hideStatus();
 }
 
 // A new note still unnamed and empty when you leave it is deleted, so ones made by
@@ -292,7 +368,8 @@ async function leaveCurrentNote() {
     return true;
   }
   await saveNote();
-  return !hasUnsavedEdits();
+  if (!hasUnsavedEdits()) return true;
+  return conflict && confirm('Your changes to this note are not saved. Discard them?');
 }
 
 /// By currentNotePath, not the tree, whose copy goes stale when a save renames the file.
@@ -312,6 +389,8 @@ async function showNote(data) {
   const normalized = await NotesEditor.load(editor, data.content);
   if (normalized === null) return false;
   lastSavedContent = normalized;
+  lastSentContent = null;
+  clearConflict();
   setNoteMtime(data.mtime);
   editor.classList.add('visible');
   editorWrap.classList.add('has-note');
@@ -329,18 +408,24 @@ async function openNote(path, { push = true, focus = !IS_TOUCH } = {}) {
     return;
   }
   try {
-    // Edits kept over a sign-in reload (see api()) win over the file, as their
-    // save would have, and recreate it if it was deleted.
-    const unsaved = readStash(path);
-    const data = unsaved !== null && !findNote(path)
+    // Edits kept over a sign-in reload (see api()) are shown and saved as they would
+    // have been then, and recreate the file if it was deleted.
+    let stash = readStash(path);
+    const data = stash && !findNote(path)
       ? { content: '', mtime: null }
       : await fetchNote(path);
+    if (stash?.content === data.content) {
+      clearStash(path);
+      stash = null;
+    }
     setCurrentNote(path, { push });
-    if (!(await showNote(unsaved === null ? data : { ...data, content: unsaved }))) return;
-    if (unsaved !== null) {
-      lastSavedContent = data.content;
-      if (unsaved === data.content) clearStash(path);
-      else await saveNote();
+    const shown = stash
+      ? { content: stash.content, mtime: data.mtime && (stash.mtime ?? data.mtime) }
+      : data;
+    if (!(await showNote(shown))) return;
+    if (stash) {
+      lastSavedContent = null; // The text the edits started from was not kept.
+      await saveNote();
     }
     await loadTree();
     if (focus) NotesEditor.focus();
@@ -355,6 +440,7 @@ async function closeNote() {
   setCurrentNote(null);
   setNoteMtime(null);
   lastSavedContent = '';
+  clearConflict();
   clearTimeout(saveTimer);
   saveTimer = null;
   await NotesEditor.unload(editor);
@@ -968,12 +1054,14 @@ setupRootDropTarget();
 setupAppShortcuts();
 setupShortcutHelp();
 
-window.addEventListener('beforeunload', () => {
+window.addEventListener('beforeunload', (e) => {
   if (!currentNotePath || !NotesEditor.isLoaded()) return;
   clearTimeout(saveTimer);
   if (signedOut) {
     // For openNote() to save after signing in.
-    if (hasUnsavedEdits() && !isDiscardable()) writeStash(currentNotePath, NotesEditor.getMarkdown());
+    if (hasUnsavedEdits() && !isDiscardable()) {
+      writeStash(currentNotePath, NotesEditor.getMarkdown(), currentNoteMtime);
+    }
     return;
   }
   if (isDiscardable()) {
@@ -982,12 +1070,14 @@ window.addEventListener('beforeunload', () => {
   }
   const content = NotesEditor.getMarkdown();
   if (content === lastSavedContent) return;
-  fetch('/api/note', {
-    method: 'PUT',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ path: currentNotePath, content }),
-    keepalive: true,
-  });
+  // A save sent now would be refused, so the browser asks whether to leave: over a
+  // conflict, or as the save under way is about to change the file's version.
+  if (conflict || (saving && content !== lastSentContent)) {
+    e.preventDefault();
+    if (!conflict) scheduleSave();
+    return;
+  }
+  putNote(currentNotePath, content, true);
 });
 
 loadTree().then(openNoteFromUrl).then(() => {
